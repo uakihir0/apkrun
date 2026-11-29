@@ -41,6 +41,22 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Cache pinned repository tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            build/tools
+            Images/tools/.venv
+          key: pinned-tools-v1-${{ hashFiles('scripts/tool-versions.env') }}
+      - name: Cache SwiftPM downloads
+        # Without this every matrix job re-downloads the Sparkle binary
+        # artifact and the package checkouts; an anonymous download that
+        # stalls has no timeout and silently burns the whole job (#92
+        # evidence: the first nightly died that way).
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.caches/org.swift.swiftpm
+          key: swiftpm-v1-${{ hashFiles('Package.resolved') }}
       - name: Install pinned repository tools
         # Anonymous GitHub fetches from shared runners are rate-limited (401);
         # authenticate every git fetch with the run's token, scoped to this
@@ -57,8 +73,9 @@ jobs:
       - name: Restore verified graphics libraries
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v4
         with:
-          path: ThirdParty/out
-          key: ${{ steps.cache-key.outputs.key }}
+          # Same path and key as ci.yml so every job shares the one build.
+          path: ThirdParty/out/virgl-runtime/${{ steps.cache-key.outputs.key }}
+          key: ${{ runner.os }}-virgl-runtime-${{ steps.cache-key.outputs.key }}
       - name: Build pinned graphics libraries
         run: scripts/build-third-party.sh virgl-runtime
       - name: Install the pinned fuzz toolchain

@@ -22,7 +22,7 @@ jobs:
     name: capture APKRun.app home screen
     if: github.ref == 'refs/heads/main'
     runs-on: xcode-27
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -35,6 +35,11 @@ jobs:
             build/tools
             Images/tools/.venv
           key: pinned-tools-v1-${{ hashFiles('scripts/tool-versions.env') }}
+      - name: Cache SwiftPM downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v4
+        with:
+          path: ~/.caches/org.swift.swiftpm
+          key: swiftpm-v1-${{ hashFiles('Package.resolved') }}
       - name: Install pinned repository tools
         env:
           GIT_CONFIG_COUNT: "1"
@@ -54,6 +59,18 @@ jobs:
         run: scripts/build-third-party.sh virgl-runtime
       - name: Generate Xcode project
         run: scripts/generate-project.sh
+      - name: Build Swift package
+        # The xcodebuild embed phases need the CLI and the guest agent in
+        # place; skipping them fails the build at 'Embed Guest Agent'.
+        run: swift build -j 2
+      - name: Build embedded runtime CLI
+        run: swift build -j 2 --traits EmbeddedRuntime
+      - name: Build Guest Agent
+        run: |
+          if [ ! -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ]; then
+            sdkmanager "build-tools;37.0.0" >/dev/null
+          fi
+          scripts/build-guest.sh
       - name: Build Debug products
         run: >-
           xcodebuild -project APKRun.xcodeproj -scheme APKRun

@@ -91,6 +91,22 @@ jobs:
             curl -fsSL -o /tmp/swift.pkg "https://download.swift.org/${tag}/xcode/${pkg}/${pkg}-osx.pkg"
             sudo installer -pkg /tmp/swift.pkg -target /
           fi
+      - name: Prefetch SwiftPM dependencies
+        # Anonymous release-asset downloads can stall with no timeout and no
+        # output (the first nightly died that way). Resolve up front with a
+        # hard cap and retries so a stalled connection is abandoned instead
+        # of burning the job; the shared cache covers later runs.
+        run: |
+          python3 -c "
+          import subprocess, sys
+          for attempt in range(3):
+              try:
+                  subprocess.run(['swift', 'package', 'resolve'], timeout=600, check=True)
+                  sys.exit(0)
+              except Exception as failure:
+                      print(f'swift package resolve attempt {attempt + 1} failed: {failure}', file=sys.stderr)
+          sys.exit(1)
+          "
       - name: Restore the growing corpus
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v4
         with:

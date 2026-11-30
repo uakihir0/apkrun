@@ -12,7 +12,7 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ui-screenshots-${{ github.ref }}
@@ -22,6 +22,8 @@ jobs:
   capture:
     name: capture APKRun.app home screen
     if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    permissions:
+      contents: read
     runs-on: xcode-27
     timeout-minutes: 240
     steps:
@@ -104,8 +106,9 @@ jobs:
           otool -L "$app/Contents/MacOS/APKRun" > build/screenshots/otool.txt 2>&1 || true
           ls -la "$app/Contents/Frameworks/" > build/screenshots/frameworks.txt 2>&1 || true
           sw_vers > build/screenshots/sw-vers.txt 2>&1 || true
-          "$app/Contents/MacOS/APKRun" > build/screenshots/launch.log 2>&1 &
-          launch_pid=$!
+          # LaunchServices first, so the capture answers whether the opening
+          # path a user takes works; a direct executable launch afterwards
+          # collects the stderr that LaunchServices swallows.
           open "$app" || true
           # The home UI needs a few seconds to render; the daemon is absent on
           # a runner, so an error banner is still honest evidence.
@@ -113,11 +116,14 @@ jobs:
           screencapture -x build/screenshots/apkrun-home.png || echo 'screencapture failed' >&2
           sleep 5
           screencapture -x build/screenshots/apkrun-home-second.png || true
+          pgrep -fl APKRun > build/screenshots/processes.txt 2>&1 || echo 'no APKRun process at all' > build/screenshots/processes.txt
+          "$app/Contents/MacOS/APKRun" > build/screenshots/launch.log 2>&1 &
+          launch_pid=$!
+          sleep 8
           {
             echo "direct-launch pid: $launch_pid"
             ps -p "$launch_pid" -o pid,stat,comm 2>/dev/null || echo 'direct launch process is gone'
-            pgrep -fl APKRun || echo 'no APKRun process at all'
-          } > build/screenshots/processes.txt 2>&1 || true
+          } >> build/screenshots/processes.txt 2>&1 || true
           log show --last 3m --style compact --predicate 'process == "APKRun" OR (subsystem == "com.apple.launchservices" AND composedMessage CONTAINS "APKRun")' \
             > build/screenshots/launchservices.log 2>/dev/null || true
           cp ~/Library/Logs/DiagnosticReports/APKRun*.ips build/screenshots/ 2>/dev/null || true
@@ -131,11 +137,30 @@ jobs:
           path: build/screenshots/
           if-no-files-found: warn
           retention-days: 30
+
+  publish:
+    name: publish the screenshots to the evidence branch
+    # The write token never exists in a pull request run: the token is minted
+    # per job, and this job only runs on main. Artifacts need API access to
+    # read; the branch renders in the plain GitHub UI.
+    if: github.ref == 'refs/heads/main'
+    needs: capture
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Download the screenshots
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: ui-screenshots-${{ github.sha }}
+          path: build/screenshots
       - name: Publish the screenshots to the evidence branch
-        # Artifacts need API access to read; the branch renders in the plain
-        # GitHub UI. The checkout drops credentials, so the push authenticates
-        # with the run token scoped to this step.
-        if: always() && github.ref == 'refs/heads/main'
+        # The checkout drops credentials, so the push authenticates with the
+        # run token scoped to this step.
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |

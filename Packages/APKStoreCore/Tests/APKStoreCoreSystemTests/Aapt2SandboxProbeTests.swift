@@ -69,8 +69,13 @@ final class Aapt2SandboxProbeTests: XCTestCase {
                     APKInspector.sandboxProfile(tool: toolURL, apk: apk, importDirectory: ticket),
                     tool,
                 ] + arguments
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
+            // Pipes, not /dev/null: the probe binaries fstat their output
+            // streams and the profile denies file metadata on /dev/null,
+            // which fails even reads the profile allows. A pipe has no path
+            // for the sandbox to check, and every probe output fits the pipe
+            // buffer easily.
+            process.standardOutput = Pipe()
+            process.standardError = Pipe()
             try? process.run()
             process.waitUntilExit()
             return process.terminationStatus

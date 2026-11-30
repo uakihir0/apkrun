@@ -129,6 +129,25 @@ jobs:
           cp ~/Library/Logs/DiagnosticReports/APKRun*.ips build/screenshots/ 2>/dev/null || true
           ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | tail -20 > build/screenshots/diagnostic-reports.txt || true
           pkill -f 'APKRun.app' || true
+      - name: Print the launch evidence
+        # Artifacts cannot be downloaded without API access, and publishing
+        # is main-only, so the text evidence also goes to the job log.
+        if: always()
+        run: |
+          for f in build/screenshots/sw-vers.txt build/screenshots/otool.txt \
+              build/screenshots/frameworks.txt build/screenshots/launch.log \
+              build/screenshots/processes.txt build/screenshots/launchservices.log \
+              build/screenshots/diagnostic-reports.txt; do
+            if [[ -f "$f" ]]; then
+              echo "===== $f"
+              head -100 "$f"
+            fi
+          done
+          for ips in build/screenshots/APKRun*.ips; do
+            [[ -f "$ips" ]] || continue
+            echo "===== $ips"
+            head -60 "$ips"
+          done
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0

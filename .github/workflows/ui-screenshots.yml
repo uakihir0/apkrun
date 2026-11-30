@@ -148,6 +148,14 @@ jobs:
             echo "===== $ips"
             head -60 "$ips"
           done
+          # Temporary for the pull request iteration: the publish job is
+          # main-only, so the captures themselves are base64-dumped into the
+          # log here. Remove together with the pull_request trigger.
+          for png in build/screenshots/apkrun-home.png build/screenshots/apkrun-home-second.png; do
+            [[ -f "$png" ]] || continue
+            echo "===== base64 $png"
+            base64 -i "$png"
+          done
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0

@@ -9,6 +9,7 @@ on:
   schedule:
     - cron: "0 21 * * *"
   workflow_dispatch:
+  pull_request:
 
 permissions:
   contents: write
@@ -20,7 +21,7 @@ concurrency:
 jobs:
   capture:
     name: capture APKRun.app home screen
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
     runs-on: xcode-27
     timeout-minutes: 240
     steps:
@@ -97,16 +98,30 @@ jobs:
           app="build/DebugDerivedData/Build/Products/Debug/APKRun.app"
           mkdir -p build/screenshots
           ls "$app/Contents/MacOS/" || exit 1
+          # dyld and launch errors never reach the screen capture, so collect
+          # the evidence directly: linkages, a direct launch with stderr, the
+          # unified log, and any crash report.
+          otool -L "$app/Contents/MacOS/APKRun" > build/screenshots/otool.txt 2>&1 || true
+          ls -la "$app/Contents/Frameworks/" > build/screenshots/frameworks.txt 2>&1 || true
+          sw_vers > build/screenshots/sw-vers.txt 2>&1 || true
+          "$app/Contents/MacOS/APKRun" > build/screenshots/launch.log 2>&1 &
+          launch_pid=$!
           open "$app" || true
           # The home UI needs a few seconds to render; the daemon is absent on
           # a runner, so an error banner is still honest evidence.
           sleep 20
           screencapture -x build/screenshots/apkrun-home.png || echo 'screencapture failed' >&2
-          open "$app" 2>/dev/null || true
           sleep 5
           screencapture -x build/screenshots/apkrun-home-second.png || true
-          osascript -e 'tell application "System Events" to get name of every process whose background only is false' \
-            > build/screenshots/processes.txt 2>/dev/null || true
+          {
+            echo "direct-launch pid: $launch_pid"
+            ps -p "$launch_pid" -o pid,stat,comm 2>/dev/null || echo 'direct launch process is gone'
+            pgrep -fl APKRun || echo 'no APKRun process at all'
+          } > build/screenshots/processes.txt 2>&1 || true
+          log show --last 3m --style compact --predicate 'process == "APKRun" OR (subsystem == "com.apple.launchservices" AND composedMessage CONTAINS "APKRun")' \
+            > build/screenshots/launchservices.log 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/APKRun*.ips build/screenshots/ 2>/dev/null || true
+          ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | tail -20 > build/screenshots/diagnostic-reports.txt || true
           pkill -f 'APKRun.app' || true
       - name: Upload the screenshots
         if: always()
@@ -120,7 +135,7 @@ jobs:
         # Artifacts need API access to read; the branch renders in the plain
         # GitHub UI. The checkout drops credentials, so the push authenticates
         # with the run token scoped to this step.
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |

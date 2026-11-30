@@ -203,6 +203,7 @@ expected_test_steps = [
   "test-graphics/Run Metal and VirGL T1 tests",
   "test-graphics/Run Metal and VirGL T1 tests with Address Sanitizer",
   "test-graphics/Run Metal and VirGL T1 tests with Undefined Behavior Sanitizer",
+  "test-system/Run host T1 tests",
   "test-images/Run image tooling tests"
 ]
 actual_test_steps = test_steps.map { |job_name, step| "#{job_name}/#{step["name"]}" }

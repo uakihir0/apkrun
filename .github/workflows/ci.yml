@@ -430,6 +430,85 @@ jobs:
             exit "$status"
           fi
 
+  test-system:
+    name: test-system
+    # T1 host integration suites (test-strategy.md §2.3) other than graphics,
+    # which test-graphics covers. They need real host resources but no VM, so
+    # the GitHub-hosted runner can execute them; without this lane they never
+    # run anywhere (the lab runner is not registered).
+    needs: third-party
+    runs-on: xcode-27
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Prepare result directory
+        run: mkdir -p build/ci
+      - name: Cache pinned repository tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            build/tools
+            Images/tools/.venv
+          key: pinned-tools-v1-${{ hashFiles('scripts/tool-versions.env') }}
+      - name: Install pinned repository tools
+        # Anonymous GitHub fetches from shared runners are rate-limited (401);
+        # authenticate every git fetch with the run's token, scoped to this
+        # step so build and test code never sees it.
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: "url.https://x-access-token:${{ github.token }}@github.com/.insteadOf"
+          GIT_CONFIG_VALUE_0: "https://github.com/"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/bootstrap
+      - name: Compute verified build cache key
+        id: third-party-key
+        run: echo "key=$(scripts/build-third-party.sh --print-cache-key virgl-runtime)" >> "$GITHUB_OUTPUT"
+      - name: Restore verified graphics libraries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ThirdParty/out/virgl-runtime/${{ steps.third-party-key.outputs.key }}
+          key: ${{ runner.os }}-virgl-runtime-${{ steps.third-party-key.outputs.key }}
+      - name: Verify graphics libraries and public headers
+        run: scripts/build-third-party.sh virgl-runtime
+      - name: Install Android build-tools
+        # The aapt2 sandbox probe needs the real aapt2 binary.
+        run: |
+          if [ ! -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ]; then
+            sdkmanager "build-tools;37.0.0" >/dev/null
+          fi
+      - name: Record runner capabilities
+        # Hypervisor support decides whether VM-backed T2 tests could ever run
+        # here; the value is evidence for the lab-runner decision, not a gate.
+        run: |
+          sysctl kern.hv_support || true
+          swift -e 'import Metal; print("metal:", MTLCreateSystemDefaultDevice() != nil)' || true
+      - name: Run host T1 tests
+        run: |
+          set +e
+          swift test --filter SystemTests --skip GraphicsCoreSystemTests -j 2 \
+            --experimental-maximum-parallelization-width 2 \
+            --xunit-output build/ci/system-tests.xml 2>&1 | tee build/ci/system-tests.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [[ $status -ne 0 ]]; then
+            grep -E "✘|error:" build/ci/system-tests.log | head -40 | while IFS= read -r line; do
+              line="${line//'%'/'%25'}"
+              printf '::error::%s\n' "$line"
+            done
+            exit "$status"
+          fi
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: system-test-results
+          path: build/ci/system-tests.xml
+          if-no-files-found: warn
+          retention-days: 14
+
   test-images:
     name: test-images
     runs-on: xcode-27

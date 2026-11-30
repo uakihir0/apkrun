@@ -740,6 +740,7 @@ Jobs marked *(planned)* do not exist yet.
 | | | `test-swift` | T0 | `xcode-27` | needs `third-party`; `swift test --skip 'SystemTests'`, parallel width 2 |
 | | | `test-vsockd` | T0, T1 when supported | `ubuntu-latest` | pinned Rust 1.88.0; `cargo test`, feature-test compile and clippy, conditional `vsock_loopback`, Android-target `cargo clippy`, and `cargo fmt --check` |
 | | | `test-graphics` | T1 | `xcode-27` | needs `third-party`; Metal device required; `GraphicsCoreSystemTests` plain, with Address and Undefined Behavior Sanitizers |
+| | | `test-system` | T1 | `xcode-27` | needs `third-party`; the remaining `<Module>SystemTests` targets (`--skip GraphicsCoreSystemTests`); Android build-tools for the aapt2 sandbox probe |
 | | | `test-images` | T0 (T1 planned) | `xcode-27` | `Images/tools/.venv` (Python 3.12); manifest check; `pytest Images/tools/tests`; `ruff check`; `ruff format --check` |
 | | | `test-guest` (planned) | T0, T1 | `xcode-27` (T0); disposable T1 runner for PRs; `apkrun-ci` on `main` | `build-guest.sh`; Gradle `test` per Guest module; golden frames; `build-fixtures.sh` |
 | | | `test-linux` (planned) | T1 | `ubuntu-latest` | `vsock_loopback` (§7.2), `ruff check`, JSON Schema checks, F-Droid test repository (`fdroid update`) |

@@ -479,6 +479,12 @@ jobs:
           if [ ! -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ]; then
             sdkmanager "build-tools;37.0.0" >/dev/null
           fi
+      - name: Build the fixture apps
+        # The aapt2 golden reads HelloText.apk and the split install tests
+        # HelloSplit.apks; both are git-ignored build outputs.
+        run: |
+          scripts/build-fixtures.sh
+          scripts/build-fixtures.sh --app HelloSplit
       - name: Record runner capabilities
         # Hypervisor support decides whether VM-backed T2 tests could ever run
         # here; the value is evidence for the lab-runner decision, not a gate.

@@ -39,6 +39,12 @@ settings:
     APKRUN_CHANNEL: "dev"
     APKRUN_SU_FEED_URL: "https://apkrun.io/apkrun/appcast.xml"
     ENABLE_HARDENED_RUNTIME: YES
+    # xcodegen does not apply the Xcode app-template defaults: without this
+    # the binary has no rpath covering Contents/Frameworks and dyld cannot
+    # load embedded frameworks (Sparkle) — the app fails to launch at all.
+    LD_RUNPATH_SEARCH_PATHS:
+      - "$(inherited)"
+      - "@executable_path/../Frameworks"
     SWIFT_TREAT_WARNINGS_AS_ERRORS: "$(APKRUN_CI)"
     GCC_TREAT_WARNINGS_AS_ERRORS: "$(APKRUN_CI)"
   configs:

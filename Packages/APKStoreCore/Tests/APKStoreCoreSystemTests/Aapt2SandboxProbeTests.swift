@@ -41,15 +41,16 @@ final class Aapt2SandboxProbeTests: XCTestCase {
         }
     }
 
-    /// T1 probe of `APKInspector.sandboxProfile` — every probe is a
-    /// `sandbox-exec -p <profile> /bin/sh -c <command>` run checked by exit
-    /// code. Requires /usr/bin/sandbox-exec (present on every macOS).
+    /// T1 probe of `APKInspector.sandboxProfile` — every probe runs
+    /// `sandbox-exec -p <profile> <tool> <args>` with the probe binary as the
+    /// profile's tool literal: the initial exec image must be the allowed
+    /// literal, so probing through `/bin/sh` can never start (the profile
+    /// allows exec of the tool only). Requires /usr/bin/sandbox-exec.
     func testAapt2SandboxProfileDeniesWritesAndNetwork() throws {
         let sandbox = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
         guard FileManager.default.isExecutableFile(atPath: sandbox.path) else {
             throw XCTSkip("sandbox-exec missing")
         }
-        let tool = URL(fileURLWithPath: "/usr/bin/true")
         let ticket = FileManager.default.temporaryDirectory
             .appendingPathComponent("aapt2-probe-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
@@ -57,13 +58,17 @@ final class Aapt2SandboxProbeTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: ticket) }
         let apk = ticket.appendingPathComponent("app.apk")
         try Data("PK".utf8).write(to: apk)
-        let profile = APKInspector.sandboxProfile(
-            tool: tool, apk: apk, importDirectory: ticket)
 
-        func probe(_ command: String) -> Int32 {
+        func probe(_ tool: String, _ arguments: [String] = []) -> Int32 {
+            let toolURL = URL(fileURLWithPath: tool)
             let process = Process()
             process.executableURL = sandbox
-            process.arguments = ["-p", profile, "/bin/sh", "-c", command]
+            process.arguments =
+                [
+                    "-p",
+                    APKInspector.sandboxProfile(tool: toolURL, apk: apk, importDirectory: ticket),
+                    tool,
+                ] + arguments
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             try? process.run()
@@ -71,13 +76,43 @@ final class Aapt2SandboxProbeTests: XCTestCase {
             return process.terminationStatus
         }
 
-        // Reads the profile allows must succeed.
-        XCTAssertEqual(probe("cat '\(tool.path)' > /dev/null"), 0, "tool read")
-        XCTAssertEqual(probe("cat '\(apk.path)' > /dev/null"), 0, "APK read")
-        // Writes outside the ticket directory and any network use must fail.
-        XCTAssertNotEqual(probe("touch /tmp/apkrun-sandbox-probe"), 0, "/tmp write")
-        XCTAssertNotEqual(probe("echo x > '$HOME/probe'"), 0, "home write")
+        // A bare tool run and reads the profile allows must succeed.
+        XCTAssertEqual(probe("/usr/bin/true"), 0, "sandboxed exec baseline")
+        XCTAssertEqual(probe("/bin/cat", [apk.path]), 0, "APK read")
+        // Reads outside the tool, the APK, and the ticket must fail.
+        XCTAssertNotEqual(probe("/bin/cat", ["/etc/passwd"]), 0, "outside read")
+        // Writes must fail even inside the ticket: the profile grants reads
+        // only, and aapt2 prints everything to standard output.
+        XCTAssertNotEqual(probe("/usr/bin/touch", ["/tmp/apkrun-sandbox-probe"]), 0, "/tmp write")
         XCTAssertNotEqual(
-            probe("/usr/bin/nc -z 127.0.0.1 22 </dev/null"), 0, "loopback net")
+            probe("/usr/bin/touch", [ticket.appendingPathComponent("write").path]), 0,
+            "ticket write")
+        // Network use must fail against a listener that really accepts
+        // connections, so a refused connection cannot pass vacuously.
+        let listener = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        XCTAssertNotEqual(listener, -1)
+        defer { Darwin.close(listener) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = 0
+        address.sin_addr = in_addr(s_addr: INADDR_LOOPBACK.bigEndian)
+        let bound = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { rebound in
+                Darwin.bind(listener, rebound, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        XCTAssertEqual(bound, 0)
+        XCTAssertEqual(Darwin.listen(listener, 1), 0)
+        var actual = sockaddr_in()
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        withUnsafeMutablePointer(to: &actual) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { rebound in
+                _ = Darwin.getsockname(listener, rebound, &length)
+            }
+        }
+        let port = Int(UInt16(bigEndian: actual.sin_port))
+        XCTAssertNotEqual(
+            probe("/usr/bin/nc", ["-z", "127.0.0.1", String(port)]), 0, "loopback net")
     }
 }

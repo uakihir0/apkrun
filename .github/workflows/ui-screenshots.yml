@@ -9,7 +9,6 @@ on:
   schedule:
     - cron: "0 21 * * *"
   workflow_dispatch:
-  pull_request:
 
 permissions:
   contents: read
@@ -21,7 +20,7 @@ concurrency:
 jobs:
   capture:
     name: capture APKRun.app home screen
-    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
     runs-on: xcode-27
@@ -147,14 +146,6 @@ jobs:
             [[ -f "$ips" ]] || continue
             echo "===== $ips"
             head -60 "$ips"
-          done
-          # Temporary for the pull request iteration: the publish job is
-          # main-only, so the captures themselves are base64-dumped into the
-          # log here. Remove together with the pull_request trigger.
-          for png in build/screenshots/apkrun-home.png build/screenshots/apkrun-home-second.png; do
-            [[ -f "$png" ]] || continue
-            echo "===== base64 $png"
-            base64 -i "$png"
           done
       - name: Upload the screenshots
         if: always()

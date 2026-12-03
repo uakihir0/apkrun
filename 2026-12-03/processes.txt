@@ -1,0 +1,4 @@
+75987 /Users/runner/work/apkrun/apkrun/build/DebugDerivedData/Build/Products/Debug/APKRun.app/Contents/MacOS/APKRun
+direct-launch pid: 76995
+  PID STAT COMM
+76995 S<   build/DebugDerivedData/Build/Products/Debug/APKRun.app/Contents/MacOS/APKRun

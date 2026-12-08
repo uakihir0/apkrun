@@ -174,6 +174,18 @@ final class IncompatibleNoteRecorder: @unchecked Sendable {
     }
 }
 
+@Test func entryJarRefusesAZip64HugeDeclaredSize() throws {
+    // Nightly fuzzing 2026-12-01: a crafted ZIP64 header declaring an
+    // uncompressed size past Int64.max trapped in the size conversion
+    // instead of throwing providerMetadataInvalid.
+    let (_, dir) = try fixtureRepo()
+    #expect(throws: UpdateFailure.self) {
+        try FDroidIndexVerifier.entryJSON(
+            in: dir.appendingPathComponent("entry-zip64-huge.jar"),
+            fingerprint: #require(SHA256Digest(hex: testFingerprint)))
+    }
+}
+
 // MARK: - spec grammar
 
 @Test func specBareFdroidPinsTheMainRepository() throws {

@@ -112,10 +112,17 @@ public enum FDroidIndexVerifier {
         }
         var total: Int64 = 0
         for entry in entries {
-            total += Int64(entry.uncompressedSize)
-            guard total <= byteLimit else {
+            // A crafted ZIP64 header can declare an uncompressed size past
+            // Int64.max — the plain conversion and the sum both trap on
+            // overflow instead of throwing (nightly fuzzing, 2026-12-01).
+            guard entry.uncompressedSize <= UInt64(Int64.max) else {
+                throw .providerMetadataInvalid(detail: "entry.jar: entry size overflows")
+            }
+            let (sum, overflow) = total.addingReportingOverflow(Int64(entry.uncompressedSize))
+            guard !overflow, sum <= byteLimit else {
                 throw .providerMetadataInvalid(detail: "entry.jar: over 16 MiB")
             }
+            total = sum
         }
 
         var manifestData: Data?

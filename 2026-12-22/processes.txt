@@ -1,0 +1,4 @@
+87561 /Users/runner/work/apkrun/apkrun/build/DebugDerivedData/Build/Products/Debug/APKRun.app/Contents/MacOS/APKRun
+direct-launch pid: 89129
+  PID STAT COMM
+89129 S<   build/DebugDerivedData/Build/Products/Debug/APKRun.app/Contents/MacOS/APKRun
